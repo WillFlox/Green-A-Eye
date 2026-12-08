@@ -31,26 +31,26 @@ const pipelineSteps: PipelineStep[] = [
   {
     id: "preprocess",
     title: "Preparación Segura",
-    description: "El servidor Next.js valida y prepara la imagen",
+    description: "El servidor valida y prepara la imagen",
     icon: <Cpu className="w-6 h-6" />,
     details: [
       "Validación del tipo MIME (JPG, PNG, WEBP) y tamaño máximo (10 MB)",
-      "Codificación segura en memoria dentro del Route Handler (/api/predict)",
-      "La API Key de Gemini permanece protegida en el servidor",
+      "Procesamiento seguro en memoria del lado del servidor",
+      "Optimización de la imagen para el análisis visual",
       "Sin guardado en disco ni base de datos"
     ],
     duration: "< 100ms"
   },
   {
     id: "ai",
-    title: "Análisis con Gemini Vision",
-    description: "La API de Google Gemini analiza la imagen",
+    title: "Análisis con IA",
+    description: "El modelo de visión artificial analiza la imagen",
     icon: <Brain className="w-6 h-6" />,
     details: [
-      "Modelo multimodal de Google Gemini (por defecto gemini-2.5-flash)",
+      "Modelo de visión artificial especializado en análisis foliar",
       "Analiza forma de la hoja, nervaduras, manchas y síntomas visuales",
-      "Clasifica estrictamente dentro de las 38 clases de classes.json",
-      "Usa salida JSON estructurada con esquema validado"
+      "Clasifica dentro de 38 clases de plantas y enfermedades",
+      "Genera predicciones estructuradas con niveles de confianza"
     ],
     duration: "1-3 s"
   },
@@ -235,8 +235,8 @@ export default function PipelineInfo() {
                   </div>
                   <ul className="text-sm text-green-700 dark:text-green-400 space-y-1">
                     <li>✅ No almacenamos tus imágenes en servidor</li>
-                    <li>✅ Comunicación directa y cifrada con Gemini API</li>
-                    <li>✅ API Key protegida en el servidor (nunca en el cliente)</li>
+                    <li>✅ Procesamiento seguro y cifrado en el servidor</li>
+                    <li>✅ Procesamiento inmediato y descarte</li>
                     <li>✅ Historial guardado solo en tu navegador</li>
                   </ul>
                 </motion.div>

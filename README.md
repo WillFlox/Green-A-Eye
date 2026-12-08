@@ -2,7 +2,7 @@
 
 ## Identificador de Plantas y Enfermedades (Powered by Google Gemini API)
 
-Aplicación web full-stack en **Next.js** que utiliza la **API de Google Gemini** (`gemini-2.5-flash` por defecto) para:
+Aplicación web full-stack en **Next.js** que utiliza la **API de Google Gemini** (`gemini-3.5-flash-lite` por defecto) para:
 - **Identificar la planta** de la hoja
 - **Detectar enfermedades específicas** restringidas a las **38 clases** de `classes.json` (dataset PlantVillage)
 - Mostrar **causas, tratamiento y prevención** en español
@@ -45,7 +45,7 @@ Obtén tu clave en [Google AI Studio](https://aistudio.google.com/apikey) y crea
 
 ```env
 GEMINI_API_KEY=tu_api_key_de_gemini_aqui
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
 ### 3. Iniciar la aplicación
@@ -85,7 +85,7 @@ Recibe una imagen y devuelve la clasificación en una de las 38 clases de `class
 Como ya no existe un backend Python separado, solo necesitas desplegar el proyecto en Vercel y agregar la variable de entorno:
 
 - `GEMINI_API_KEY`: tu clave de Google Gemini
-- `GEMINI_MODEL` *(opcional)*: `gemini-2.5-flash`
+- `GEMINI_MODEL` *(opcional)*: `gemini-3.5-flash-lite`
 
 ## 📦 Scripts Disponibles
 

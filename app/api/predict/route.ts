@@ -4,7 +4,12 @@ import classesData from "@/classes.json";
 
 export const runtime = "nodejs";
 
-const DEFAULT_MODEL = "gemini-2.5-flash";
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const FALLBACK_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-3-flash-preview",
+];
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 const PLANT_CLASSES: string[] = classesData;
@@ -31,7 +36,7 @@ function clampScore(value: unknown): number {
 
 function sanitizeResponse(raw: unknown): PredictionResponse {
   if (!raw || typeof raw !== "object") {
-    throw new Error("La respuesta de Gemini no tiene el formato JSON esperado.");
+    throw new Error("Respuesta JSON inválida del servicio de análisis.");
   }
 
   const data = raw as {
@@ -64,7 +69,7 @@ function sanitizeResponse(raw: unknown): PredictionResponse {
       : cleanedResults[0]?.label;
 
   if (!prediction) {
-    throw new Error("Gemini no devolvió una clase válida de classes.json.");
+    throw new Error("No se obtuvo una clase válida de classes.json.");
   }
 
   const primaryConfidence = clampScore(
@@ -98,14 +103,31 @@ function sanitizeResponse(raw: unknown): PredictionResponse {
   };
 }
 
+function isModelNotFoundError(error: unknown): boolean {
+  const errObj = error as { status?: number; message?: string };
+  const msg = (errObj?.message || "").toLowerCase();
+  return (
+    errObj?.status === 404 ||
+    msg.includes("not_found") ||
+    msg.includes("no longer available") ||
+    msg.includes("is not found")
+  );
+}
+
+function getCandidateModels(): string[] {
+  const configured = process.env.GEMINI_MODEL?.trim();
+  const candidates = configured
+    ? [configured, ...FALLBACK_MODELS]
+    : [DEFAULT_MODEL, ...FALLBACK_MODELS];
+  return Array.from(new Set(candidates));
+}
+
 export async function POST(request: NextRequest) {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
+    console.error("GEMINI_API_KEY no está configurada en el servidor.");
     return NextResponse.json(
-      {
-        error:
-          "Falta configurar GEMINI_API_KEY en el servidor (.env.local o variables de entorno).",
-      },
+      { error: "El servicio de análisis no está disponible en este momento." },
       { status: 503 }
     );
   }
@@ -123,7 +145,7 @@ export async function POST(request: NextRequest) {
   const file = formData.get("file");
   if (!(file instanceof File)) {
     return NextResponse.json(
-      { error: "No se proporcionó ningún archivo de imagen en el campo 'file'." },
+      { error: "No se proporcionó ningún archivo de imagen." },
       { status: 400 }
     );
   }
@@ -154,7 +176,6 @@ export async function POST(request: NextRequest) {
     const base64Image = Buffer.from(arrayBuffer).toString("base64");
     const mimeType = file.type === "image/jpg" ? "image/jpeg" : file.type;
 
-    const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
     const ai = new GoogleGenAI({ apiKey });
 
     const prompt = [
@@ -168,56 +189,79 @@ export async function POST(request: NextRequest) {
       "Si la imagen tiene baja calidad o es ambigua, asigna un valor de confianza más bajo y realista.",
     ].join("\n");
 
-    const response = await ai.models.generateContent({
-      model,
-      contents: [
-        {
-          inlineData: {
-            mimeType,
-            data: base64Image,
+    const requestConfig = {
+      temperature: 0.1,
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          prediction: {
+            type: Type.STRING,
+            enum: PLANT_CLASSES,
+          },
+          confidence: {
+            type: Type.NUMBER,
+          },
+          all_results: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                label: {
+                  type: Type.STRING,
+                  enum: PLANT_CLASSES,
+                },
+                score: {
+                  type: Type.NUMBER,
+                },
+              },
+              required: ["label", "score"],
+            },
           },
         },
-        prompt,
-      ],
-      config: {
-        temperature: 0.1,
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            prediction: {
-              type: Type.STRING,
-              enum: PLANT_CLASSES,
-            },
-            confidence: {
-              type: Type.NUMBER,
-            },
-            all_results: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  label: {
-                    type: Type.STRING,
-                    enum: PLANT_CLASSES,
-                  },
-                  score: {
-                    type: Type.NUMBER,
-                  },
-                },
-                required: ["label", "score"],
+        required: ["prediction", "confidence", "all_results"],
+      },
+    };
+
+    const modelsToTry = getCandidateModels();
+    let responseText: string | undefined;
+    let lastError: unknown;
+
+    for (const model of modelsToTry) {
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: [
+            {
+              inlineData: {
+                mimeType,
+                data: base64Image,
               },
             },
-          },
-          required: ["prediction", "confidence", "all_results"],
-        },
-      },
-    });
+            prompt,
+          ],
+          config: requestConfig,
+        });
+        responseText = response.text;
+        lastError = undefined;
+        break;
+      } catch (err) {
+        lastError = err;
+        if (isModelNotFoundError(err)) {
+          console.warn(`Modelo ${model} no disponible, intentando siguiente modelo de respaldo...`);
+          continue;
+        }
+        throw err;
+      }
+    }
 
-    const responseText = response.text;
+    if (lastError) {
+      throw lastError;
+    }
+
     if (!responseText) {
       return NextResponse.json(
-        { error: "Gemini devolvió una respuesta vacía. Intenta con otra imagen." },
+        { error: "No se pudo obtener un resultado para esta imagen. Intenta con otra." },
         { status: 502 }
       );
     }
@@ -227,28 +271,27 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(result);
   } catch (error: unknown) {
-    console.error("Error al analizar imagen con Gemini:", error);
+    console.error("Error al analizar imagen:", error);
 
-    const errObj = error as { status?: number; message?: string };
+    const errObj = error as { status?: number };
     const status = typeof errObj?.status === "number" ? errObj.status : 500;
-    const message = errObj?.message || "Error interno al procesar la imagen con Gemini.";
 
     if (status === 401 || status === 403) {
       return NextResponse.json(
-        { error: "API Key de Gemini inválida o sin permisos. Verifica GEMINI_API_KEY." },
-        { status: 401 }
+        { error: "El servicio de análisis no está disponible temporalmente." },
+        { status: 503 }
       );
     }
 
     if (status === 429) {
       return NextResponse.json(
-        { error: "Se alcanzó el límite de solicitudes de la API de Gemini. Espera unos segundos e intenta de nuevo." },
+        { error: "Demasiadas solicitudes en poco tiempo. Espera unos segundos e intenta de nuevo." },
         { status: 429 }
       );
     }
 
     return NextResponse.json(
-      { error: `Error al analizar la imagen con Gemini: ${message}` },
+      { error: "Hubo un error al analizar la imagen. Por favor, intenta de nuevo." },
       { status: status >= 400 && status < 600 ? status : 500 }
     );
   }

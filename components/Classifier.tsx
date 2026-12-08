@@ -26,11 +26,11 @@ interface PredictionHistory {
   timestamp: number;
 }
 
-// Endpoints internos de Next.js (conectados a la API de Gemini)
+// Endpoints internos del servicio de predicción
 const PREDICT_ENDPOINT = "/api/predict";
 const HEALTH_ENDPOINT = "/api/health";
 
-// Función para hacer predicción con la API de Gemini
+// Función para hacer predicción de la imagen
 async function predictImage(file: File): Promise<PredictionResponse> {
   const formData = new FormData();
   formData.append("file", file);
@@ -573,15 +573,15 @@ function getDiseaseInfo(disease: string): DiseaseInfo | null {
   if (diseaseInfo[disease]) {
     return diseaseInfo[disease];
   }
-  
+
   // Buscar coincidencia parcial
   for (const [key, value] of Object.entries(diseaseInfo)) {
-    if (disease.toLowerCase().includes(key.toLowerCase()) || 
-        key.toLowerCase().includes(disease.toLowerCase())) {
+    if (disease.toLowerCase().includes(key.toLowerCase()) ||
+      key.toLowerCase().includes(disease.toLowerCase())) {
       return value;
     }
   }
-  
+
   // Información genérica si no se encuentra
   return {
     causes: ["Información específica no disponible para esta enfermedad"],
@@ -606,8 +606,7 @@ export default function Classifier() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [result, setResult] = useState<PredictionResponse | null>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [apiStatus, setApiStatus] = useState<"checking" | "online" | "unconfigured" | "offline">("checking");
-  const [apiModel, setApiModel] = useState<string | null>(null);
+  const [apiStatus, setApiStatus] = useState<"checking" | "online" | "offline">("checking");
   const [history, setHistory] = useState<PredictionHistory[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const historyScrollRef = useRef<HTMLDivElement>(null);
@@ -616,7 +615,7 @@ export default function Classifier() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [touchStart, setTouchStart] = useState(0);
   const [touchEnd, setTouchEnd] = useState(0);
-  
+
   // Estados para detección en tiempo real
   const [isRealTimeMode, setIsRealTimeMode] = useState(false);
   const [stream, setStream] = useState<MediaStream | null>(null);
@@ -642,17 +641,13 @@ export default function Classifier() {
     }
   }, []);
 
-  // Verificar estado del API de Gemini al cargar
+  // Verificar estado del servicio al cargar
   useEffect(() => {
     const checkApiStatus = async () => {
       try {
         const response = await fetch(HEALTH_ENDPOINT);
         if (response.ok) {
-          const data = await response.json().catch(() => null);
-          setApiModel(data?.model || null);
           setApiStatus("online");
-        } else if (response.status === 503) {
-          setApiStatus("unconfigured");
         } else {
           setApiStatus("offline");
         }
@@ -704,7 +699,7 @@ export default function Classifier() {
 
   const handleTouchEnd = () => {
     if (!touchStart || !touchEnd) return;
-    
+
     const distance = touchStart - touchEnd;
     const isLeftSwipe = distance > 50;
     const isRightSwipe = distance < -50;
@@ -777,7 +772,7 @@ export default function Classifier() {
     try {
       const prediction = await predictImage(imageFile);
       setResult(prediction);
-      
+
       // Guardar en historial
       const newHistoryItem: PredictionHistory = {
         id: Date.now().toString(),
@@ -785,7 +780,7 @@ export default function Classifier() {
         result: prediction,
         timestamp: Date.now(),
       };
-      
+
       setHistory((prevHistory) => {
         const updatedHistory = [newHistoryItem, ...prevHistory].slice(0, 50); // Máximo 50 predicciones
         localStorage.setItem("predictionHistory", JSON.stringify(updatedHistory));
@@ -796,7 +791,7 @@ export default function Classifier() {
       const message =
         error instanceof Error
           ? error.message
-          : "Hubo un error al analizar la imagen con la API de Gemini.";
+          : "Hubo un error al analizar la imagen. Por favor, intenta de nuevo.";
       alert(message);
     } finally {
       isAnalyzingRef.current = false;
@@ -842,7 +837,7 @@ export default function Classifier() {
   // Navegar historial giratorio
   const rotateHistory = (direction: "left" | "right") => {
     if (history.length === 0) return;
-    
+
     if (direction === "left") {
       setCurrentIndex((prev) => (prev - 1 + history.length) % history.length);
     } else {
@@ -883,7 +878,7 @@ export default function Classifier() {
       // Activar modo tiempo real
       try {
         const mediaStream = await navigator.mediaDevices.getUserMedia({
-          video: { 
+          video: {
             facingMode: "environment", // Cámara trasera en móviles
             width: { ideal: 1280 },
             height: { ideal: 720 }
@@ -891,7 +886,7 @@ export default function Classifier() {
         });
         setStream(mediaStream);
         setIsRealTimeMode(true);
-        
+
         // Reiniciar frame anterior
         previousFrameRef.current = null;
       } catch (error) {
@@ -904,38 +899,38 @@ export default function Classifier() {
   // Detección de movimiento mejorada
   const detectMotion = (): boolean => {
     if (!videoRef.current || !canvasRef.current) return false;
-    
+
     const video = videoRef.current;
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
-    
+
     if (!ctx) return false;
-    
+
     // Configurar canvas con las dimensiones del video
     const width = video.videoWidth || 640;
     const height = video.videoHeight || 480;
     canvas.width = width;
     canvas.height = height;
-    
+
     // Dibujar frame actual en el canvas
     ctx.drawImage(video, 0, 0, width, height);
-    
+
     // Obtener datos de la imagen actual
     const currentFrame = ctx.getImageData(0, 0, width, height);
     const currentData = currentFrame.data;
-    
+
     // Si no hay frame anterior, guardar este y retornar false
     if (!previousFrameRef.current) {
       previousFrameRef.current = currentFrame;
       return false;
     }
-    
+
     // Comparar con frame anterior
     const previousData = previousFrameRef.current.data;
     let totalDiff = 0;
     let changedPixels = 0;
     const threshold = 30; // Umbral de diferencia para considerar un píxel como "cambiado"
-    
+
     // Muestrear píxeles para detectar cambios (cada 20 píxeles para mejor rendimiento)
     const sampleRate = 20;
     for (let i = 0; i < currentData.length; i += sampleRate * 4) {
@@ -945,23 +940,23 @@ export default function Classifier() {
       const r2 = previousData[i];
       const g2 = previousData[i + 1];
       const b2 = previousData[i + 2];
-      
+
       // Calcular diferencia de color
       const diff = Math.abs(r1 - r2) + Math.abs(g1 - g2) + Math.abs(b1 - b2);
       totalDiff += diff;
-      
+
       if (diff > threshold) {
         changedPixels++;
       }
     }
-    
+
     const pixelCount = currentData.length / (sampleRate * 4);
     const avgDiff = totalDiff / pixelCount;
     const changeRatio = changedPixels / pixelCount;
-    
+
     // Guardar frame actual para la próxima comparación
     previousFrameRef.current = currentFrame;
-    
+
     // Detectar si hay suficiente movimiento y contenido en la imagen
     // Requiere: diferencia promedio > 15 y al menos 5% de píxeles cambiados
     return avgDiff > 15 && changeRatio > 0.05;
@@ -972,10 +967,10 @@ export default function Classifier() {
     if (detectionIntervalRef.current) {
       clearInterval(detectionIntervalRef.current);
     }
-    
+
     detectionIntervalRef.current = setInterval(() => {
       if (detectMotion() && !isAnalyzingRef.current) {
-        // Esperar al menos 6 segundos entre capturas para cuidar la cuota de la API de Gemini
+        // Esperar al menos 6 segundos entre capturas para evitar saturar el servicio
         const now = Date.now();
         if (now - lastCaptureTimeRef.current > 6000) {
           captureAndAnalyze();
@@ -988,27 +983,27 @@ export default function Classifier() {
   // Capturar frame y analizar
   const captureAndAnalyze = async () => {
     if (!videoRef.current || !canvasRef.current || isAnalyzingRef.current) return;
-    
+
     const video = videoRef.current;
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
-    
+
     if (!ctx) return;
-    
+
     // Configurar canvas
     canvas.width = video.videoWidth || 640;
     canvas.height = video.videoHeight || 480;
-    
+
     // Capturar frame
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    
+
     // Convertir canvas a blob
     canvas.toBlob(async (blob) => {
       if (!blob) return;
-      
+
       // Convertir blob a File
       const file = new File([blob], `capture-${Date.now()}.jpg`, { type: "image/jpeg" });
-      
+
       // Crear preview
       const reader = new FileReader();
       reader.onloadend = () => {
@@ -1017,16 +1012,16 @@ export default function Classifier() {
         setImageFile(file);
       };
       reader.readAsDataURL(file);
-      
+
       // Analizar automáticamente
       isAnalyzingRef.current = true;
       setIsDetecting(true);
       setIsAnalyzing(true);
-      
+
       try {
         const prediction = await predictImage(file);
         setResult(prediction);
-        
+
         // Guardar en historial
         const newHistoryItem: PredictionHistory = {
           id: Date.now().toString(),
@@ -1034,7 +1029,7 @@ export default function Classifier() {
           result: prediction,
           timestamp: Date.now(),
         };
-        
+
         setHistory((prevHistory) => {
           const updatedHistory = [newHistoryItem, ...prevHistory].slice(0, 50);
           localStorage.setItem("predictionHistory", JSON.stringify(updatedHistory));
@@ -1055,7 +1050,7 @@ export default function Classifier() {
     if (stream && videoRef.current && isRealTimeMode) {
       const video = videoRef.current;
       video.srcObject = stream;
-      
+
       const handleCanPlay = async () => {
         try {
           await video.play();
@@ -1072,7 +1067,7 @@ export default function Classifier() {
         }
         video.removeEventListener("canplay", handleCanPlay);
       };
-      
+
       const handleLoadedMetadata = () => {
         // Asegurar que el video tenga dimensiones válidas
         if (video.videoWidth > 0 && video.videoHeight > 0) {
@@ -1083,21 +1078,21 @@ export default function Classifier() {
           });
         }
       };
-      
+
       const handlePlaying = () => {
         setVideoReady(true);
       };
-      
+
       video.addEventListener("canplay", handleCanPlay);
       video.addEventListener("loadedmetadata", handleLoadedMetadata);
       video.addEventListener("playing", handlePlaying);
-      
+
       // Intentar reproducir inmediatamente
       video.play().catch((error) => {
         console.error("Error al reproducir video:", error);
         setVideoReady(false);
       });
-      
+
       return () => {
         video.removeEventListener("canplay", handleCanPlay);
         video.removeEventListener("loadedmetadata", handleLoadedMetadata);
@@ -1122,7 +1117,7 @@ export default function Classifier() {
   }, [stream]);
 
   return (
-    <motion.div 
+    <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.6 }}
@@ -1137,13 +1132,13 @@ export default function Classifier() {
         <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold mb-4 bg-gradient-to-r from-green-700 via-green-500 to-emerald-400 bg-clip-text text-transparent">
           Green A-Eye
         </h1>
-        <motion.p 
+        <motion.p
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 0.4 }}
           className="text-center text-gray-600 dark:text-gray-400 text-lg"
         >
-        Detecta la planta y su estado de salud o enfermedad
+          Detecta la planta y su estado de salud o enfermedad
         </motion.p>
       </motion.div>
 
@@ -1215,7 +1210,7 @@ export default function Classifier() {
                   setVideoReady(false);
                 }}
               />
-              
+
               {/* Indicador de carga del video */}
               {!videoReady && (
                 <div className="absolute inset-0 bg-black/80 flex items-center justify-center">
@@ -1225,7 +1220,7 @@ export default function Classifier() {
                   </div>
                 </div>
               )}
-              
+
               {/* Overlay de detección */}
               {isDetecting && (
                 <motion.div
@@ -1244,7 +1239,7 @@ export default function Classifier() {
                   </motion.div>
                 </motion.div>
               )}
-              
+
               {/* Indicador de modo activo */}
               <div className="absolute top-4 left-4 bg-red-500 text-white px-3 py-1 rounded-full text-sm font-semibold flex items-center gap-2">
                 <motion.div
@@ -1254,7 +1249,7 @@ export default function Classifier() {
                 />
                 En Vivo
               </div>
-              
+
               {/* Botón de captura manual */}
               <motion.button
                 onClick={captureAndAnalyze}
@@ -1266,10 +1261,10 @@ export default function Classifier() {
                 <Camera className="w-6 h-6 text-gray-700 dark:text-gray-300" />
               </motion.button>
             </div>
-            
+
             {/* Canvas oculto para procesamiento */}
             <canvas ref={canvasRef} className="hidden" />
-            
+
             <p className="text-center text-sm text-gray-500 dark:text-gray-400 p-3 bg-gray-100 dark:bg-gray-900">
               La detección automática capturará imágenes cuando detecte movimiento (máx. cada 6 s). También puedes usar el botón de cámara para capturar manualmente.
             </p>
@@ -1289,7 +1284,7 @@ export default function Classifier() {
               onClick={() => setShowHistory(false)}
               className="fixed inset-0 bg-black/60 dark:bg-black/80 backdrop-blur-sm z-40"
             />
-            
+
             {/* Modal giratorio */}
             <motion.div
               initial={{ opacity: 0, scale: 0.8, rotateY: -180 }}
@@ -1298,7 +1293,7 @@ export default function Classifier() {
               transition={{ duration: 0.5, type: "spring", stiffness: 100 }}
               className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none"
             >
-              <div 
+              <div
                 className="relative w-full max-w-6xl pointer-events-auto"
                 onClick={(e) => e.stopPropagation()}
               >
@@ -1350,7 +1345,7 @@ export default function Classifier() {
                   </motion.div>
 
                   {/* Carrusel 3D giratorio */}
-                  <div 
+                  <div
                     className="relative h-[500px] sm:h-[600px] perspective-1000"
                     onTouchStart={handleTouchStart}
                     onTouchMove={handleTouchMove}
@@ -1361,14 +1356,14 @@ export default function Classifier() {
                         const offset = index - currentIndex;
                         const absOffset = Math.abs(offset);
                         const isActive = offset === 0;
-                        
+
                         // Calcular posición y rotación para efecto 3D
                         const rotateY = offset * 45; // Rotación en grados
                         const translateZ = isActive ? 80 : -200; // La tarjeta activa se acerca un poco
                         const scale = isActive ? 1 : 0.7;
                         const opacity = absOffset > 2 ? 0.15 : 1 - absOffset * 0.25;
                         const zIndex = isActive ? 30 : 20 - absOffset; // Asegurar que la activa quede siempre encima
-                        
+
                         return (
                           <motion.div
                             key={item.id}
@@ -1395,8 +1390,8 @@ export default function Classifier() {
                             <motion.div
                               className={cn(
                                 "w-full max-w-md bg-white/90 dark:bg-gray-800/90 backdrop-blur-md rounded-2xl shadow-2xl border-2 overflow-hidden relative group cursor-pointer",
-                                isActive 
-                                  ? "border-purple-500 dark:border-purple-400" 
+                                isActive
+                                  ? "border-purple-500 dark:border-purple-400"
                                   : "border-gray-200 dark:border-gray-700"
                               )}
                               whileHover={isActive ? { scale: 1.05, y: -10 } : {}}
@@ -1487,7 +1482,7 @@ export default function Classifier() {
                     >
                       <ChevronLeft className="w-6 h-6 text-gray-700 dark:text-gray-300" />
                     </motion.button>
-                    
+
                     {/* Indicadores de posición */}
                     <div className="flex gap-2">
                       {history.slice(0, Math.min(10, history.length)).map((_, index) => (
@@ -1516,7 +1511,7 @@ export default function Classifier() {
                   </div>
 
                   {/* Instrucciones flotantes */}
-                 
+
                 </div>
               </div>
             </motion.div>
@@ -1524,40 +1519,29 @@ export default function Classifier() {
         )}
       </AnimatePresence>
 
-      {/* Indicador de estado del API */}
+      {/* Indicador de estado de conexión */}
       <AnimatePresence>
-      {apiStatus === "unconfigured" && (
+        {apiStatus === "offline" && (
           <motion.div
             initial={{ opacity: 0, x: -20 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -20 }}
-            className="mb-4 p-4 bg-yellow-100/80 dark:bg-yellow-900/40 border-2 border-yellow-400 dark:border-yellow-700 rounded-xl shadow-lg backdrop-blur-sm"
+            className="mb-4 p-4 bg-red-100/80 dark:bg-red-900/40 border-2 border-red-400 dark:border-red-700 rounded-xl shadow-lg backdrop-blur-sm"
           >
-            <p className="text-sm text-yellow-800 dark:text-yellow-200 font-medium">
-              ⚠️ Falta configurar <code className="font-mono font-bold">GEMINI_API_KEY</code>. Agrégala en tu archivo <code className="font-mono">.env.local</code> y reinicia el servidor.
+            <p className="text-sm text-red-800 dark:text-red-200 font-medium flex items-center gap-2">
+              <span>🔴</span>
+              Desconectado
             </p>
           </motion.div>
-      )}
-      {apiStatus === "offline" && (
-          <motion.div
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -20 }}
-            className="mb-4 p-4 bg-yellow-100/80 dark:bg-yellow-900/40 border-2 border-yellow-400 dark:border-yellow-700 rounded-xl shadow-lg backdrop-blur-sm"
-          >
-            <p className="text-sm text-yellow-800 dark:text-yellow-200 font-medium">
-              ⚠️ El servicio de predicción no está disponible. Verifica que el servidor Next.js esté ejecutándose.
-            </p>
-          </motion.div>
-      )}
-      {apiStatus === "online" && (
+        )}
+        {apiStatus === "online" && (
           <motion.div
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.9 }}
             className="mb-4 p-4 bg-green-100/80 dark:bg-green-900/40 border-2 border-green-400 dark:border-green-700 rounded-xl shadow-lg backdrop-blur-sm"
           >
-            <motion.p 
+            <motion.p
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               className="text-sm text-green-800 dark:text-green-200 font-medium flex items-center gap-2"
@@ -1568,10 +1552,10 @@ export default function Classifier() {
               >
                 ✅
               </motion.span>
-              Conectado a Gemini API{apiModel ? ` (${apiModel})` : ""}
+              Conectado
             </motion.p>
           </motion.div>
-      )}
+        )}
       </AnimatePresence>
 
       {/* Dropzone - solo mostrar si no está en modo tiempo real */}
@@ -1599,11 +1583,11 @@ export default function Classifier() {
           <motion.div
             animate={isDragging ? { y: [-5, 5, -5] } : {}}
             transition={{ duration: 1, repeat: Infinity }}
-        >
+          >
             <UploadCloud className={cn(
               "w-16 h-16 mx-auto mb-4 transition-colors duration-300",
-              isDragging 
-                ? "text-green-500" 
+              isDragging
+                ? "text-green-500"
                 : "text-gray-400 dark:text-gray-600"
             )} />
           </motion.div>
@@ -1636,7 +1620,7 @@ export default function Classifier() {
             transition={{ duration: 0.5, type: "spring", stiffness: 100 }}
             className="relative"
           >
-            <motion.div 
+            <motion.div
               className="relative rounded-2xl overflow-hidden border-2 border-gray-200 dark:border-gray-700 shadow-2xl bg-white dark:bg-gray-800"
               whileHover={{ scale: 1.02 }}
               transition={{ duration: 0.2 }}
@@ -1716,181 +1700,181 @@ export default function Classifier() {
             {/* Efecto de brillo decorativo */}
             <div className="absolute top-0 right-0 w-64 h-64 bg-green-400/20 rounded-full blur-3xl -z-0" />
             <div className="absolute bottom-0 left-0 w-64 h-64 bg-blue-400/20 rounded-full blur-3xl -z-0" />
-            
+
             <div className="relative z-10">
-              <motion.h2 
+              <motion.h2
                 initial={{ opacity: 0, x: -20 }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ delay: 0.2 }}
                 className="text-2xl sm:text-3xl font-bold mb-6 text-gray-800 dark:text-gray-100 bg-gradient-to-r from-green-600 to-blue-600 bg-clip-text text-transparent"
               >
-              Resultado del Análisis
+                Resultado del Análisis
               </motion.h2>
 
-            <div className="space-y-6">
-              {/* Planta */}
-              <motion.div
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.3 }}
-                className="p-4 rounded-xl bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800"
-              >
-                <p className="text-sm text-gray-600 dark:text-gray-400 mb-2 font-medium">
-                  Planta:
-                </p>
-                <p className="text-2xl sm:text-3xl font-bold text-blue-700 dark:text-blue-400">
-                  {parseLabel(result.prediction).plant}
-                </p>
-              </motion.div>
+              <div className="space-y-6">
+                {/* Planta */}
+                <motion.div
+                  initial={{ opacity: 0, x: -20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: 0.3 }}
+                  className="p-4 rounded-xl bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800"
+                >
+                  <p className="text-sm text-gray-600 dark:text-gray-400 mb-2 font-medium">
+                    Planta:
+                  </p>
+                  <p className="text-2xl sm:text-3xl font-bold text-blue-700 dark:text-blue-400">
+                    {parseLabel(result.prediction).plant}
+                  </p>
+                </motion.div>
 
-              {/* Enfermedad */}
-              <motion.div
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.4 }}
-                className="p-4 rounded-xl bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800"
-              >
-                <p className="text-sm text-gray-600 dark:text-gray-400 mb-2 font-medium">
-                  Estado/Enfermedad:
-                </p>
-                <p className="text-2xl sm:text-3xl font-bold text-green-700 dark:text-green-400">
-                  {parseLabel(result.prediction).disease}
-                </p>
-              </motion.div>
+                {/* Enfermedad */}
+                <motion.div
+                  initial={{ opacity: 0, x: -20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: 0.4 }}
+                  className="p-4 rounded-xl bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800"
+                >
+                  <p className="text-sm text-gray-600 dark:text-gray-400 mb-2 font-medium">
+                    Estado/Enfermedad:
+                  </p>
+                  <p className="text-2xl sm:text-3xl font-bold text-green-700 dark:text-green-400">
+                    {parseLabel(result.prediction).disease}
+                  </p>
+                </motion.div>
 
-              <motion.div
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.5 }}
-              >
-                <p className="text-sm text-gray-600 dark:text-gray-400 mb-3 font-medium">
-                  Confianza:
-                </p>
-                <div className="flex items-center gap-4">
-                  <div className="flex-1 bg-gray-200 dark:bg-gray-700 rounded-full h-4 overflow-hidden shadow-inner">
-                    <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: `${limitConfidence(result.confidence)}%` }}
-                      transition={{ duration: 1, delay: 0.6, type: "spring" }}
-                      className="h-full bg-gradient-to-r from-green-500 via-green-400 to-green-500 relative overflow-hidden"
-                    >
+                <motion.div
+                  initial={{ opacity: 0, x: -20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: 0.5 }}
+                >
+                  <p className="text-sm text-gray-600 dark:text-gray-400 mb-3 font-medium">
+                    Confianza:
+                  </p>
+                  <div className="flex items-center gap-4">
+                    <div className="flex-1 bg-gray-200 dark:bg-gray-700 rounded-full h-4 overflow-hidden shadow-inner">
                       <motion.div
-                        className="absolute inset-0 bg-gradient-to-r from-transparent via-white/30 to-transparent"
-                        animate={{ x: ['-100%', '100%'] }}
-                        transition={{ duration: 2, repeat: Infinity }}
-                      />
-                    </motion.div>
+                        initial={{ width: 0 }}
+                        animate={{ width: `${limitConfidence(result.confidence)}%` }}
+                        transition={{ duration: 1, delay: 0.6, type: "spring" }}
+                        className="h-full bg-gradient-to-r from-green-500 via-green-400 to-green-500 relative overflow-hidden"
+                      >
+                        <motion.div
+                          className="absolute inset-0 bg-gradient-to-r from-transparent via-white/30 to-transparent"
+                          animate={{ x: ['-100%', '100%'] }}
+                          transition={{ duration: 2, repeat: Infinity }}
+                        />
+                      </motion.div>
+                    </div>
+                    <motion.span
+                      initial={{ scale: 0 }}
+                      animate={{ scale: 1 }}
+                      transition={{ delay: 0.8, type: "spring" }}
+                      className="text-2xl font-bold text-gray-800 dark:text-gray-100 min-w-[60px] text-right"
+                    >
+                      {limitConfidence(result.confidence)}%
+                    </motion.span>
                   </div>
-                  <motion.span 
-                    initial={{ scale: 0 }}
-                    animate={{ scale: 1 }}
-                    transition={{ delay: 0.8, type: "spring" }}
-                    className="text-2xl font-bold text-gray-800 dark:text-gray-100 min-w-[60px] text-right"
-                  >
-                    {limitConfidence(result.confidence)}%
-                  </motion.span>
-                </div>
-              </motion.div>
+                </motion.div>
 
-              {/* Popover con detalles */}
-              <Popover.Root>
-                <Popover.Trigger asChild>
-                  <motion.button 
-                    whileHover={{ scale: 1.02, y: -2 }}
-                    whileTap={{ scale: 0.98 }}
-                    className="w-full mt-4 py-3 px-4 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white rounded-xl font-medium transition-all shadow-lg hover:shadow-blue-500/50 flex items-center justify-center gap-2"
-                  >
-                    <Info className="w-5 h-5" />
-                    Ver Detalles
-                  </motion.button>
-                </Popover.Trigger>
-                <Popover.Portal>
-                  <Popover.Content
-                    className="bg-white/95 dark:bg-gray-800/95 backdrop-blur-md rounded-xl shadow-2xl border-2 border-gray-200 dark:border-gray-700 p-5 w-96 max-h-[80vh] overflow-y-auto z-50"
-                    sideOffset={5}
-                  >
-                    {(() => {
-                      const { disease } = parseLabel(result.prediction);
-                      const info = getDiseaseInfo(disease);
-                      
+                {/* Popover con detalles */}
+                <Popover.Root>
+                  <Popover.Trigger asChild>
+                    <motion.button
+                      whileHover={{ scale: 1.02, y: -2 }}
+                      whileTap={{ scale: 0.98 }}
+                      className="w-full mt-4 py-3 px-4 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white rounded-xl font-medium transition-all shadow-lg hover:shadow-blue-500/50 flex items-center justify-center gap-2"
+                    >
+                      <Info className="w-5 h-5" />
+                      Ver Detalles
+                    </motion.button>
+                  </Popover.Trigger>
+                  <Popover.Portal>
+                    <Popover.Content
+                      className="bg-white/95 dark:bg-gray-800/95 backdrop-blur-md rounded-xl shadow-2xl border-2 border-gray-200 dark:border-gray-700 p-5 w-96 max-h-[80vh] overflow-y-auto z-50"
+                      sideOffset={5}
+                    >
+                      {(() => {
+                        const { disease } = parseLabel(result.prediction);
+                        const info = getDiseaseInfo(disease);
+
                         return (
-                        <div className="space-y-4">
-                          <h3 className="font-bold text-xl mb-2 text-gray-800 dark:text-gray-100 border-b-2 border-gray-200 dark:border-gray-700 pb-2">
-                                    {disease}
-                          </h3>
-                          
-                          {info && (
-                            <>
-                              {/* Causas */}
-                              {info.causes.length > 0 && (
-                                <div>
-                                  <h4 className="font-semibold text-sm text-red-600 dark:text-red-400 mb-2 flex items-center gap-2">
-                                    <span>🔍</span>
-                                    Causas
-                                  </h4>
-                                  <ul className="space-y-1.5 ml-6">
-                                    {info.causes.map((cause, idx) => (
-                                      <li key={idx} className="text-sm text-gray-700 dark:text-gray-300 list-disc">
-                                        {cause}
-                                      </li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              )}
-                              
-                              {/* Tratamiento */}
-                              {info.treatment.length > 0 && (
-                                <div>
-                                  <h4 className="font-semibold text-sm text-green-600 dark:text-green-400 mb-2 flex items-center gap-2">
-                                    <span>💊</span>
-                                    Tratamiento
-                                  </h4>
-                                  <ul className="space-y-1.5 ml-6">
-                                    {info.treatment.map((treatment, idx) => (
-                                      <li key={idx} className="text-sm text-gray-700 dark:text-gray-300 list-disc">
-                                        {treatment}
-                                      </li>
-                                    ))}
-                                  </ul>
-                              </div>
-                              )}
-                              
-                              {/* Prevención */}
-                              {info.prevention && info.prevention.length > 0 && (
-                                <div>
-                                  <h4 className="font-semibold text-sm text-blue-600 dark:text-blue-400 mb-2 flex items-center gap-2">
-                                    <span>🛡️</span>
-                                    Prevención
-                                  </h4>
-                                  <ul className="space-y-1.5 ml-6">
-                                    {info.prevention.map((prevention, idx) => (
-                                      <li key={idx} className="text-sm text-gray-700 dark:text-gray-300 list-disc">
-                                        {prevention}
-                                      </li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              )}
-                            </>
-                          )}
+                          <div className="space-y-4">
+                            <h3 className="font-bold text-xl mb-2 text-gray-800 dark:text-gray-100 border-b-2 border-gray-200 dark:border-gray-700 pb-2">
+                              {disease}
+                            </h3>
+
+                            {info && (
+                              <>
+                                {/* Causas */}
+                                {info.causes.length > 0 && (
+                                  <div>
+                                    <h4 className="font-semibold text-sm text-red-600 dark:text-red-400 mb-2 flex items-center gap-2">
+                                      <span>🔍</span>
+                                      Causas
+                                    </h4>
+                                    <ul className="space-y-1.5 ml-6">
+                                      {info.causes.map((cause, idx) => (
+                                        <li key={idx} className="text-sm text-gray-700 dark:text-gray-300 list-disc">
+                                          {cause}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+
+                                {/* Tratamiento */}
+                                {info.treatment.length > 0 && (
+                                  <div>
+                                    <h4 className="font-semibold text-sm text-green-600 dark:text-green-400 mb-2 flex items-center gap-2">
+                                      <span>💊</span>
+                                      Tratamiento
+                                    </h4>
+                                    <ul className="space-y-1.5 ml-6">
+                                      {info.treatment.map((treatment, idx) => (
+                                        <li key={idx} className="text-sm text-gray-700 dark:text-gray-300 list-disc">
+                                          {treatment}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+
+                                {/* Prevención */}
+                                {info.prevention && info.prevention.length > 0 && (
+                                  <div>
+                                    <h4 className="font-semibold text-sm text-blue-600 dark:text-blue-400 mb-2 flex items-center gap-2">
+                                      <span>🛡️</span>
+                                      Prevención
+                                    </h4>
+                                    <ul className="space-y-1.5 ml-6">
+                                      {info.prevention.map((prevention, idx) => (
+                                        <li key={idx} className="text-sm text-gray-700 dark:text-gray-300 list-disc">
+                                          {prevention}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+                              </>
+                            )}
                           </div>
                         );
-                    })()}
-                    <Popover.Arrow className="fill-white dark:fill-gray-800" />
-                  </Popover.Content>
-                </Popover.Portal>
-              </Popover.Root>
+                      })()}
+                      <Popover.Arrow className="fill-white dark:fill-gray-800" />
+                    </Popover.Content>
+                  </Popover.Portal>
+                </Popover.Root>
 
-              {/* Botón para analizar otra imagen */}
-              <motion.button
-                onClick={removeImage}
-                whileHover={{ scale: 1.02, y: -2 }}
-                whileTap={{ scale: 0.98 }}
-                className="w-full mt-2 py-3 px-4 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-100 rounded-xl font-medium transition-all shadow-md hover:shadow-lg"
-              >
-                Analizar Otra Imagen
-              </motion.button>
-            </div>
+                {/* Botón para analizar otra imagen */}
+                <motion.button
+                  onClick={removeImage}
+                  whileHover={{ scale: 1.02, y: -2 }}
+                  whileTap={{ scale: 0.98 }}
+                  className="w-full mt-2 py-3 px-4 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-100 rounded-xl font-medium transition-all shadow-md hover:shadow-lg"
+                >
+                  Analizar Otra Imagen
+                </motion.button>
+              </div>
             </div>
           </motion.div>
         )}
