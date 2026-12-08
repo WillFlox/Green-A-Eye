@@ -26,21 +26,31 @@ interface PredictionHistory {
   timestamp: number;
 }
 
-// URL del API backend (cambiar según tu configuración)
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+// Endpoints internos de Next.js (conectados a la API de Gemini)
+const PREDICT_ENDPOINT = "/api/predict";
+const HEALTH_ENDPOINT = "/api/health";
 
-// Función para hacer predicción real
+// Función para hacer predicción con la API de Gemini
 async function predictImage(file: File): Promise<PredictionResponse> {
   const formData = new FormData();
   formData.append("file", file);
 
-  const response = await fetch(`${API_URL}/predict`, {
+  const response = await fetch(PREDICT_ENDPOINT, {
     method: "POST",
     body: formData,
   });
 
   if (!response.ok) {
-    throw new Error(`Error en la predicción: ${response.statusText}`);
+    let errorMessage = `Error en la predicción (${response.status})`;
+    try {
+      const errorData = await response.json();
+      if (errorData?.error) {
+        errorMessage = errorData.error;
+      }
+    } catch {
+      // Ignorar error al parsear JSON
+    }
+    throw new Error(errorMessage);
   }
 
   return await response.json();
@@ -50,7 +60,7 @@ async function predictImage(file: File): Promise<PredictionResponse> {
 const plantTranslations: Record<string, string> = {
   "Apple": "Manzana",
   "Blueberry": "Arándano",
-  "Cherry (including sour)": "Cereza",
+  "Cherry": "Cereza",
   "Corn (maize)": "Maíz",
   "Grape": "Uva",
   "Orange": "Naranja",
@@ -132,6 +142,12 @@ function parseLabel(label: string): { plant: string; disease: string } {
 function formatClassName(label: string): string {
   const { plant, disease } = parseLabel(label);
   return `${plant} - ${disease}`;
+}
+
+// Función para limitar la confianza a un máximo de 94%
+function limitConfidence(confidence: number): number {
+  const percentage = Math.round(confidence * 100);
+  return Math.min(percentage, 94);
 }
 
 // Base de datos de información sobre enfermedades
@@ -590,7 +606,8 @@ export default function Classifier() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [result, setResult] = useState<PredictionResponse | null>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [apiStatus, setApiStatus] = useState<"checking" | "online" | "offline">("checking");
+  const [apiStatus, setApiStatus] = useState<"checking" | "online" | "unconfigured" | "offline">("checking");
+  const [apiModel, setApiModel] = useState<string | null>(null);
   const [history, setHistory] = useState<PredictionHistory[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const historyScrollRef = useRef<HTMLDivElement>(null);
@@ -610,6 +627,7 @@ export default function Classifier() {
   const detectionIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const lastCaptureTimeRef = useRef<number>(0);
   const previousFrameRef = useRef<ImageData | null>(null);
+  const isAnalyzingRef = useRef<boolean>(false);
 
   // Cargar historial desde localStorage al iniciar
   useEffect(() => {
@@ -624,13 +642,17 @@ export default function Classifier() {
     }
   }, []);
 
-  // Verificar estado del API al cargar
+  // Verificar estado del API de Gemini al cargar
   useEffect(() => {
     const checkApiStatus = async () => {
       try {
-        const response = await fetch(`${API_URL}/health`);
+        const response = await fetch(HEALTH_ENDPOINT);
         if (response.ok) {
+          const data = await response.json().catch(() => null);
+          setApiModel(data?.model || null);
           setApiStatus("online");
+        } else if (response.status === 503) {
+          setApiStatus("unconfigured");
         } else {
           setApiStatus("offline");
         }
@@ -640,8 +662,8 @@ export default function Classifier() {
     };
 
     checkApiStatus();
-    // Verificar cada 10 segundos
-    const interval = setInterval(checkApiStatus, 10000);
+    // Verificar cada 30 segundos
+    const interval = setInterval(checkApiStatus, 30000);
     return () => clearInterval(interval);
   }, []);
 
@@ -750,6 +772,7 @@ export default function Classifier() {
   const analyzeImage = async () => {
     if (!imageFile || !imagePreview) return;
 
+    isAnalyzingRef.current = true;
     setIsAnalyzing(true);
     try {
       const prediction = await predictImage(imageFile);
@@ -763,15 +786,20 @@ export default function Classifier() {
         timestamp: Date.now(),
       };
       
-      const updatedHistory = [newHistoryItem, ...history].slice(0, 50); // Máximo 50 predicciones
-      setHistory(updatedHistory);
-      localStorage.setItem("predictionHistory", JSON.stringify(updatedHistory));
+      setHistory((prevHistory) => {
+        const updatedHistory = [newHistoryItem, ...prevHistory].slice(0, 50); // Máximo 50 predicciones
+        localStorage.setItem("predictionHistory", JSON.stringify(updatedHistory));
+        return updatedHistory;
+      });
     } catch (error) {
       console.error("Error al analizar:", error);
-      alert(
-        "Hubo un error al analizar la imagen. Asegúrate de que el servidor backend esté ejecutándose en http://localhost:8000"
-      );
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Hubo un error al analizar la imagen con la API de Gemini.";
+      alert(message);
     } finally {
+      isAnalyzingRef.current = false;
       setIsAnalyzing(false);
     }
   };
@@ -946,20 +974,20 @@ export default function Classifier() {
     }
     
     detectionIntervalRef.current = setInterval(() => {
-      if (detectMotion()) {
-        // Esperar al menos 2 segundos entre capturas
+      if (detectMotion() && !isAnalyzingRef.current) {
+        // Esperar al menos 6 segundos entre capturas para cuidar la cuota de la API de Gemini
         const now = Date.now();
-        if (now - lastCaptureTimeRef.current > 2000) {
+        if (now - lastCaptureTimeRef.current > 6000) {
           captureAndAnalyze();
           lastCaptureTimeRef.current = now;
         }
       }
-    }, 2000); // Verificar cada 2 segundos
+    }, 3000); // Verificar cada 3 segundos
   };
 
   // Capturar frame y analizar
   const captureAndAnalyze = async () => {
-    if (!videoRef.current || !canvasRef.current || isAnalyzing) return;
+    if (!videoRef.current || !canvasRef.current || isAnalyzingRef.current) return;
     
     const video = videoRef.current;
     const canvas = canvasRef.current;
@@ -991,6 +1019,7 @@ export default function Classifier() {
       reader.readAsDataURL(file);
       
       // Analizar automáticamente
+      isAnalyzingRef.current = true;
       setIsDetecting(true);
       setIsAnalyzing(true);
       
@@ -1006,12 +1035,15 @@ export default function Classifier() {
           timestamp: Date.now(),
         };
         
-        const updatedHistory = [newHistoryItem, ...history].slice(0, 50);
-        setHistory(updatedHistory);
-        localStorage.setItem("predictionHistory", JSON.stringify(updatedHistory));
+        setHistory((prevHistory) => {
+          const updatedHistory = [newHistoryItem, ...prevHistory].slice(0, 50);
+          localStorage.setItem("predictionHistory", JSON.stringify(updatedHistory));
+          return updatedHistory;
+        });
       } catch (error) {
         console.error("Error al analizar:", error);
       } finally {
+        isAnalyzingRef.current = false;
         setIsAnalyzing(false);
         setIsDetecting(false);
       }
@@ -1239,7 +1271,7 @@ export default function Classifier() {
             <canvas ref={canvasRef} className="hidden" />
             
             <p className="text-center text-sm text-gray-500 dark:text-gray-400 p-3 bg-gray-100 dark:bg-gray-900">
-              La detección automática capturará imágenes cuando detecte movimiento. También puedes usar el botón de cámara para capturar manualmente.
+              La detección automática capturará imágenes cuando detecte movimiento (máx. cada 6 s). También puedes usar el botón de cámara para capturar manualmente.
             </p>
           </motion.div>
         )}
@@ -1418,13 +1450,13 @@ export default function Classifier() {
                                     <div className="flex-1 bg-gray-200 dark:bg-gray-700 rounded-full h-3 overflow-hidden">
                                       <motion.div
                                         initial={{ width: 0 }}
-                                        animate={{ width: `${item.result.confidence * 100}%` }}
+                                        animate={{ width: `${limitConfidence(item.result.confidence)}%` }}
                                         transition={{ duration: 0.8, delay: 0.2 }}
                                         className="h-full bg-gradient-to-r from-green-500 to-green-600"
                                       />
                                     </div>
                                     <span className="text-lg font-bold text-gray-700 dark:text-gray-300 min-w-[50px] text-right">
-                                      {Math.round(item.result.confidence * 100)}%
+                                      {limitConfidence(item.result.confidence)}%
                                     </span>
                                   </div>
                                 </div>
@@ -1494,6 +1526,18 @@ export default function Classifier() {
 
       {/* Indicador de estado del API */}
       <AnimatePresence>
+      {apiStatus === "unconfigured" && (
+          <motion.div
+            initial={{ opacity: 0, x: -20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -20 }}
+            className="mb-4 p-4 bg-yellow-100/80 dark:bg-yellow-900/40 border-2 border-yellow-400 dark:border-yellow-700 rounded-xl shadow-lg backdrop-blur-sm"
+          >
+            <p className="text-sm text-yellow-800 dark:text-yellow-200 font-medium">
+              ⚠️ Falta configurar <code className="font-mono font-bold">GEMINI_API_KEY</code>. Agrégala en tu archivo <code className="font-mono">.env.local</code> y reinicia el servidor.
+            </p>
+          </motion.div>
+      )}
       {apiStatus === "offline" && (
           <motion.div
             initial={{ opacity: 0, x: -20 }}
@@ -1502,8 +1546,8 @@ export default function Classifier() {
             className="mb-4 p-4 bg-yellow-100/80 dark:bg-yellow-900/40 border-2 border-yellow-400 dark:border-yellow-700 rounded-xl shadow-lg backdrop-blur-sm"
           >
             <p className="text-sm text-yellow-800 dark:text-yellow-200 font-medium">
-            ⚠️ El servidor backend no está disponible. {API_URL.includes('localhost') ? 'Asegúrate de ejecutar el backend en http://localhost:8000' : `Verifica que el backend esté desplegado en ${API_URL}`}
-          </p>
+              ⚠️ El servicio de predicción no está disponible. Verifica que el servidor Next.js esté ejecutándose.
+            </p>
           </motion.div>
       )}
       {apiStatus === "online" && (
@@ -1524,7 +1568,7 @@ export default function Classifier() {
               >
                 ✅
               </motion.span>
-              Conectado al servidor de predicción
+              Conectado a Gemini API{apiModel ? ` (${apiModel})` : ""}
             </motion.p>
           </motion.div>
       )}
@@ -1726,7 +1770,7 @@ export default function Classifier() {
                   <div className="flex-1 bg-gray-200 dark:bg-gray-700 rounded-full h-4 overflow-hidden shadow-inner">
                     <motion.div
                       initial={{ width: 0 }}
-                      animate={{ width: `${result.confidence * 100}%` }}
+                      animate={{ width: `${limitConfidence(result.confidence)}%` }}
                       transition={{ duration: 1, delay: 0.6, type: "spring" }}
                       className="h-full bg-gradient-to-r from-green-500 via-green-400 to-green-500 relative overflow-hidden"
                     >
@@ -1743,7 +1787,7 @@ export default function Classifier() {
                     transition={{ delay: 0.8, type: "spring" }}
                     className="text-2xl font-bold text-gray-800 dark:text-gray-100 min-w-[60px] text-right"
                   >
-                    {Math.round(result.confidence * 100)}%
+                    {limitConfidence(result.confidence)}%
                   </motion.span>
                 </div>
               </motion.div>

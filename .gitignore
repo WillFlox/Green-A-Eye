@@ -48,21 +48,13 @@ backend/ENV/
 .eggs/
 *.egg
 
-# PyTorch / ML - Modelos entrenados (grandes, usando Git LFS)
-# NOTA: Los modelos .pth y .pkl se manejan con Git LFS (ver .gitattributes)
-# Solo ignoramos otros formatos de modelos que no usamos
+# PyTorch / ML - Modelos entrenados locales (desconectados al migrar a Gemini API)
 *.h5
 *.hdf5
 *.ckpt
 *.pt
-
-# Excepciones: Mantener modelos necesarios para producción (manejados con Git LFS)
-# Estos archivos NO deben estar aquí porque se rastrean con Git LFS
-# Si NO usas Git LFS, descomenta las siguientes líneas:
-# *.pth
-# *.pkl
-# !dataset/best_model.pth
-# !best_model.pth
+*.pth
+*.pkl
 
 # Jupyter Notebook
 .ipynb_checkpoints

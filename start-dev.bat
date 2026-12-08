@@ -1,41 +1,22 @@
 @echo off
 echo ========================================
-echo Green A-Eye - Iniciando Servidores
+echo Green A-Eye - Iniciando Aplicacion (Gemini API)
 echo ========================================
 echo.
 
 REM Verificar Node.js
 node --version >nul 2>&1
 if errorlevel 1 (
-    echo ERROR: Node.js no está instalado
+    echo ERROR: Node.js no esta instalado
     pause
     exit /b 1
 )
 
-REM Verificar Python
-python --version >nul 2>&1
-if errorlevel 1 (
-    echo ERROR: Python no está instalado
-    pause
-    exit /b 1
+if not exist ".env.local" (
+    echo AVISO: No se encontro .env.local
+    echo Crea .env.local a partir de .env.local.example y configura GEMINI_API_KEY.
+    echo.
 )
 
-echo Iniciando Backend API...
-start "Green A-Eye Backend" cmd /k "cd backend && python api.py"
-
-timeout /t 3 /nobreak >nul
-
-echo Iniciando Frontend...
-start "Green A-Eye Frontend" cmd /k "npm run dev"
-
-echo.
-echo ========================================
-echo Servidores iniciados:
-echo - Backend: http://localhost:8000
-echo - Frontend: http://localhost:3000
-echo ========================================
-echo.
-echo Presiona cualquier tecla para cerrar esta ventana
-echo (Los servidores seguirán ejecutándose)
-pause >nul
-
+echo Iniciando Next.js en http://localhost:3000 ...
+npm run dev

@@ -1,4 +1,5 @@
 import Classifier from "@/components/Classifier";
+import PipelineInfo from "@/components/PipelineInfo";
 
 export default function Home() {
   return (
@@ -22,6 +23,9 @@ export default function Home() {
       <div className="relative z-10 w-full">
         <Classifier />
       </div>
+      
+      {/* Componente de información del pipeline */}
+      <PipelineInfo />
     </main>
   );
 }
